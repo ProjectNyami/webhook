@@ -1,0 +1,364 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nyami webhook endpoints</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f1115;
+    --panel: #171a21;
+    --line: #262b36;
+    --text: #e6e8ee;
+    --muted: #98a0b3;
+    --accent: #6aa9ff;
+    --on-accent: #0b1220;
+    --danger: #e5534b;
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-6: 24px;
+    --space-10: 64px;
+    --radius: 10px;
+    --radius-sm: 7px;
+    --hairline: 2px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7f9;
+      --panel: #ffffff;
+      --line: #dfe3ea;
+      --text: #14171d;
+      --muted: #5b6474;
+      --accent: #1a66d6;
+      --on-accent: #ffffff;
+      --danger: #b42318;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: var(--space-6) var(--space-4) var(--space-10);
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 var(--font-sans);
+  }
+  main { max-width: 60rem; margin: 0 auto; }
+  h1 { font-size: 1.25rem; margin: 0 0 var(--space-1); letter-spacing: -0.01em; }
+  p.sub { margin: 0 0 var(--space-6); color: var(--muted); }
+  p.sub code { display: inline; padding: var(--space-1) var(--space-2); }
+  section {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: var(--space-4);
+    margin-bottom: var(--space-6);
+  }
+  h2 { font-size: 0.875rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 0 0 var(--space-3); }
+  label { display: block; font-size: 0.8125rem; color: var(--muted); margin-bottom: var(--space-2); }
+  input, button { font: inherit; }
+  input {
+    width: 100%;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    color: var(--text);
+  }
+  input:focus-visible, button:focus-visible { outline: var(--hairline) solid var(--accent); outline-offset: var(--hairline); }
+  .row { display: flex; gap: var(--space-2); flex-wrap: wrap; }
+  .row > input { flex: 1 1 14rem; }
+  button {
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-sm);
+    background: var(--accent);
+    color: var(--on-accent);
+    cursor: pointer;
+    font-weight: 600;
+  }
+  button.secondary { background: transparent; color: var(--text); border-color: var(--line); }
+  button.danger { background: transparent; color: var(--danger); border-color: var(--danger); margin-top: var(--space-2); }
+  button:disabled { opacity: 0.5; cursor: not-allowed; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { border-top: 1px solid var(--line); padding: var(--space-3) 0; }
+  li:first-child { border-top: 0; }
+  .meta { color: var(--muted); font-size: 0.8125rem; }
+  code {
+    display: block;
+    padding: var(--space-2) var(--space-3);
+    margin-top: var(--space-2);
+    border-radius: var(--radius-sm);
+    background: var(--bg);
+    border: 1px solid var(--line);
+    font: 0.8125rem/1.4 var(--font-mono);
+    word-break: break-all;
+  }
+  .status { min-height: 1.375rem; font-size: 0.8125rem; color: var(--muted); margin-top: var(--space-2); }
+  .status.error { color: var(--danger); }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Nyami webhook endpoints</h1>
+  <p class="sub">Each row is one reporting client. Give its route to the client, or open the enrolled credential file. Revoking a row stops it accepting reports immediately.</p>
+
+  <section id="login">
+    <h2>Admin token</h2>
+    <label for="token">Paste NYAMI_ADMIN_TOKEN. It is kept in this tab only.</label>
+    <div class="row">
+      <input id="token" type="password" autocomplete="off" spellcheck="false">
+      <button id="connect" type="button">Connect</button>
+    </div>
+    <div id="login-status" class="status" role="status" aria-live="polite"></div>
+  </section>
+
+  <div id="app" class="hidden">
+    <section>
+      <h2>Create endpoint</h2>
+      <div class="row">
+        <label class="hidden" for="label">Endpoint label</label>
+        <input id="label" placeholder="Label, for example: customer-alice" maxlength="64" autocomplete="off">
+        <button id="create" type="button">Create</button>
+        <button id="refresh" type="button" class="secondary">Refresh</button>
+      </div>
+      <div id="create-status" class="status" role="status" aria-live="polite"></div>
+    </section>
+
+    <section>
+      <h2>Endpoints</h2>
+      <ul id="endpoints"><li class="meta">Loading</li></ul>
+    </section>
+
+    <section>
+      <h2>Recent events</h2>
+      <ul id="events"><li class="meta">Loading</li></ul>
+    </section>
+  </div>
+</main>
+<script>
+(function () {
+  var tokenKey = "nyami-admin-token";
+  var tokenInput = document.getElementById("token");
+  var loginStatus = document.getElementById("login-status");
+  var login = document.getElementById("login");
+  var app = document.getElementById("app");
+  var basePath = window.location.pathname.replace(/\/$/, "");
+
+  tokenInput.value = sessionStorage.getItem(tokenKey) || "";
+
+  function setStatus(element, message, isError) {
+    element.textContent = message;
+    element.className = "status" + (isError ? " error" : "");
+  }
+
+  function call(method, route, body) {
+    var headers = { Authorization: "Bearer " + sessionStorage.getItem(tokenKey) };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+    return fetch(basePath + route, {
+      method: method,
+      headers: headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      cache: "no-store",
+      credentials: "omit"
+    }).then(function (response) {
+      return response.json().then(function (data) {
+        return { status: response.status, data: data };
+      });
+    });
+  }
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) { node.className = className; }
+    if (text !== undefined) { node.textContent = text; }
+    return node;
+  }
+
+  function endpointWebhook(endpoint) {
+    return window.location.origin + endpoint.route;
+  }
+
+  function copyToClipboard(text, button) {
+    var done = function () {
+      var previous = button.textContent;
+      button.textContent = "Copied";
+      window.setTimeout(function () { button.textContent = previous; }, 1500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(text).then(done, function () {
+        button.textContent = "Copy failed";
+      });
+      return;
+    }
+    var area = el("textarea");
+    area.value = text;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      document.execCommand("copy");
+      done();
+    } catch (error) {
+      button.textContent = "Copy failed";
+    }
+    document.body.removeChild(area);
+  }
+
+  function renderEndpoints(endpoints) {
+    var list = document.getElementById("endpoints");
+    list.textContent = "";
+    if (endpoints.length === 0) {
+      list.appendChild(el("li", "meta", "No endpoints yet."));
+      return;
+    }
+    endpoints.forEach(function (endpoint) {
+      var item = el("li");
+      var head = el("div");
+      head.appendChild(el("strong", null, "#" + endpoint.id + "  " + (endpoint.label || "(no label)")));
+      head.appendChild(el("span", "meta", "   created " + endpoint.created_at +
+        " | hits " + endpoint.hits +
+        (endpoint.last_event_at ? " | last " + endpoint.last_event_at : "") +
+        (endpoint.revoked_at ? " | REVOKED " + endpoint.revoked_at : "")));
+      item.appendChild(head);
+      if (endpoint.revoked_at || !endpoint.route) {
+        item.appendChild(el("code", null, "revoked: route disabled"));
+      } else {
+        var webhook = endpointWebhook(endpoint);
+        item.appendChild(el("code", null, webhook));
+        var copy = el("button", "secondary", "Copy URL");
+        copy.type = "button";
+        copy.onclick = function () {
+          copyToClipboard(webhook, copy);
+        };
+        item.appendChild(copy);
+      }
+      if (!endpoint.revoked_at) {
+        var revoke = el("button", "danger", "Revoke");
+        revoke.type = "button";
+        revoke.onclick = function () {
+          if (!window.confirm("Revoke endpoint #" + endpoint.id + "? Reports sent to its route stop immediately.")) {
+            return;
+          }
+          revoke.disabled = true;
+          call("POST", "/endpoints/" + endpoint.id + "/revoke").then(refresh, function () {
+            revoke.disabled = false;
+          });
+        };
+        item.appendChild(revoke);
+      }
+      list.appendChild(item);
+    });
+  }
+
+  function renderEvents(events) {
+    var list = document.getElementById("events");
+    list.textContent = "";
+    if (events.length === 0) {
+      list.appendChild(el("li", "meta", "No events yet."));
+      return;
+    }
+    events.forEach(function (event) {
+      var item = el("li");
+      item.appendChild(el("strong", null, event.reason + " (exit " + event.exit_code + ")"));
+      item.appendChild(el("div", "meta", "endpoint #" + event.endpoint_id +
+        " | " + event.at +
+        " | host " + (event.host || "unknown") +
+        " | " + (event.platform || "unknown") +
+        " | build " + (event.build_id || "unknown")));
+      list.appendChild(item);
+    });
+  }
+
+  function refresh() {
+    return call("GET", "/endpoints").then(function (result) {
+      if (result.status === 401) {
+        showLogin("Token rejected. Check NYAMI_ADMIN_TOKEN.", true);
+        return null;
+      }
+      if (result.status !== 200) {
+        setStatus(document.getElementById("create-status"), "load failed: " + (result.data.error || result.status), true);
+        return null;
+      }
+      renderEndpoints(result.data.endpoints);
+      return call("GET", "/events?limit=100");
+    }).then(function (result) {
+      if (result && result.status === 200) {
+        renderEvents(result.data.events);
+      }
+    });
+  }
+
+  function showLogin(message, isError) {
+    login.classList.remove("hidden");
+    app.classList.add("hidden");
+    setStatus(loginStatus, message || "", isError);
+  }
+
+  function showApp() {
+    login.classList.add("hidden");
+    app.classList.remove("hidden");
+    refresh();
+  }
+
+  document.getElementById("connect").onclick = function () {
+    var value = tokenInput.value.trim();
+    if (value.length < 16) {
+      setStatus(loginStatus, "Token looks too short. Paste the full NYAMI_ADMIN_TOKEN.", true);
+      return;
+    }
+    sessionStorage.setItem(tokenKey, value);
+    call("GET", "/endpoints").then(function (result) {
+      if (result.status === 200) {
+        showApp();
+      } else {
+        sessionStorage.removeItem(tokenKey);
+        showLogin("Token rejected (" + (result.data.error || result.status) + ").", true);
+      }
+    }, function () {
+      showLogin("Cannot reach the server.", true);
+    });
+  };
+
+  document.getElementById("create").onclick = function () {
+    var label = document.getElementById("label").value;
+    var button = this;
+    button.disabled = true;
+    call("POST", "/endpoints", { label: label }).then(function (result) {
+      button.disabled = false;
+      if (result.status !== 201) {
+        setStatus(document.getElementById("create-status"), "create failed: " + (result.data.error || result.status), true);
+        return;
+      }
+      setStatus(document.getElementById("create-status"),
+        "Created #" + result.data.endpoint.id + ". Point your reporter at the URL shown below.", false);
+      document.getElementById("label").value = "";
+      refresh();
+    }, function () {
+      button.disabled = false;
+      setStatus(document.getElementById("create-status"), "create failed: network error", true);
+    });
+  };
+
+  document.getElementById("refresh").onclick = refresh;
+
+  if (tokenInput.value) {
+    call("GET", "/endpoints").then(function (result) {
+      if (result.status === 200) { showApp(); } else { showLogin("", false); }
+    }, function () { showLogin("", false); });
+  } else {
+    showLogin("", false);
+  }
+})();
+</script>
+</body>
+</html>

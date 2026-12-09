@@ -1,0 +1,13 @@
+*
+!docker/
+!docker/node.Dockerfile
+!docker/php.Dockerfile
+!docker/node-entrypoint.sh
+!docker/php-entrypoint.sh
+!docker/zz-nyami.conf
+!node/server.js
+!node/store.js
+!node/admin-page.js
+!php/server.php
+!php/store.php
+!admin.html

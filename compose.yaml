@@ -1,0 +1,91 @@
+name: nyami-webhook
+
+x-nyami-env: &nyami-env
+  NYAMI_MASTER_KEY: ${NYAMI_MASTER_KEY:?set NYAMI_MASTER_KEY to a 64-character hex value in .env}
+  NYAMI_ADMIN_TOKEN: ${NYAMI_ADMIN_TOKEN:?set NYAMI_ADMIN_TOKEN to a random 32-character value in .env}
+  NYAMI_PROVISION_SECRET: ${NYAMI_PROVISION_SECRET:?set NYAMI_PROVISION_SECRET to a random 32-character value in .env}
+  NYAMI_ENROLL_PATH: ${NYAMI_ENROLL_PATH:-/v1/enroll}
+  NYAMI_ADMIN_PATH: ${NYAMI_ADMIN_PATH:-/h5nq7w2cb}
+
+x-nyami-limits: &nyami-limits
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+services:
+  node:
+    profiles: ["node"]
+    build:
+      context: .
+      dockerfile: docker/node.Dockerfile
+    <<: *nyami-limits
+    restart: unless-stopped
+    environment:
+      <<: *nyami-env
+      NYAMI_DATA_DIR: /srv/data
+      NYAMI_CONSOLE_OPEN: ${NYAMI_CONSOLE_OPEN:-0}
+      TRUST_PROXY: "1"
+      HOST: 0.0.0.0
+      PORT: "8787"
+    volumes:
+      - node-data:/srv/data
+    expose:
+      - "8787"
+
+  php:
+    profiles: ["php"]
+    build:
+      context: .
+      dockerfile: docker/php.Dockerfile
+    <<: *nyami-limits
+    restart: unless-stopped
+    environment:
+      <<: *nyami-env
+      NYAMI_DATA_DIR: /srv/data
+      NYAMI_CONSOLE_OPEN: ${NYAMI_CONSOLE_OPEN:-0}
+    volumes:
+      - php-data:/srv/data
+    expose:
+      - "9000"
+
+  caddy-node:
+    profiles: ["node"]
+    image: caddy:2.8-alpine
+    <<: *nyami-limits
+    restart: unless-stopped
+    environment:
+      NYAMI_DOMAIN: ${NYAMI_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile.node:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - node
+
+  caddy-php:
+    profiles: ["php"]
+    image: caddy:2.8-alpine
+    <<: *nyami-limits
+    restart: unless-stopped
+    environment:
+      NYAMI_DOMAIN: ${NYAMI_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./docker/Caddyfile.php:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      - php
+
+volumes:
+  node-data:
+  php-data:
+  caddy-data:
+  caddy-config:

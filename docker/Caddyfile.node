@@ -1,0 +1,21 @@
+{$NYAMI_DOMAIN:localhost} {
+	encode zstd gzip
+
+	request_body {
+		max_size 16KB
+	}
+
+	log {
+		output discard
+	}
+
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+	}
+
+	reverse_proxy node:8787 {
+		header_up X-Forwarded-For {remote_host}
+	}
+}

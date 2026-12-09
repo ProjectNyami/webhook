@@ -1,0 +1,16 @@
+{
+  "name": "nyami-webhook-receiver",
+  "version": "2.1.0",
+  "private": false,
+  "license": "MIT",
+  "description": "Self-hosted encrypted failure-report receiver with Node and PHP backends and a web console",
+  "type": "module",
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "scripts": {
+    "init": "node init.js ./data",
+    "start": "node --env-file=./data/secrets.env server.js",
+    "test": "node --test"
+  }
+}
