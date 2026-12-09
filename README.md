@@ -80,20 +80,29 @@ python client/nyami_client.py --origin https://reports.example.com --credentials
 | `--save` | none | Write enrolled credentials to this path, mode 600 |
 | `--insecure` | off | Skip TLS verification; loopback testing only |
 
-Library use:
+Library use, for callers that already have the route and key and only want to encrypt and
+post:
 
 ```python
 import nyami_client
 
-credentials = nyami_client.enroll("https://reports.example.com", provision_secret, "label")
-nyami_client.send_report(credentials, nyami_client.build_report(137, "guard_termination"))
+nyami_client.send_report(
+    {"origin": "https://reports.example.com", "path": "/v1/enroll/<route>", "key": "<base64>"},
+    nyami_client.build_report(137, "guard_termination"),
+)
 ```
 
-`build_report(exit_code, reason="guard_termination", host=None, platform=None, build_id="",
-explicit=False)` fills `host` from `socket.gethostname()` (truncated to 128), `platform` from
-`sys.platform` (truncated to 32), and a random 16-byte `nonce`. Pass explicit values when the
-launcher knows better. `encrypt_report(key, report)` and `provision_proof(secret)` are exposed
-for callers that build their own HTTP layer.
+The reason this exists: the client is not only the CLI. A reporter embedded inside another
+program, such as a launcher or sentinel that already holds a route, needs to seal one report
+without shelling out to a Python script. It does not have to enroll with the CLI; it can take
+a credential dict and call `send_report`. `build_report` fills `host` from `socket.gethostname()`
+(truncated to 128), `platform` from `sys.platform` (truncated to 32), and a random 16-byte
+`nonce`. `encrypt_report(key, report)` and `provision_proof(secret)` are exposed for callers
+that build their own HTTP layer.
+
+A program that is already running inside a Python process and wants to keep its own process
+management can embed this. A program that just wants one report from the command line uses the
+CLI above. Both hit the same functions.
 
 ### What deobfuscation exposes
 
