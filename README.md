@@ -113,11 +113,13 @@ code. A leaked provisioning secret lets someone enroll new endpoints; it does no
 read, post to, or revoke existing ones. Rotate it by changing `NYAMI_PROVISION_SECRET` on the
 server.
 
-For the Nyami obfuscator's built-in sentinel: the route and the endpoint key are embedded in
-the artifact, so a deobfuscated artifact yields both. The route and key travel only inside the
-native-encrypted payload and reach the sentinel over a pipe, never as a literal in the outer
-script, but they are recoverable by anyone who fully deobfuscates the artifact. Reports are
-sealed on the wire and at rest regardless.
+For the Nyami obfuscator's built-in sentinel: the enrollment URL and the provisioning proof are
+embedded in the artifact, but no route and no key. At failure time the sentinel enrolls with a
+machine fingerprint, the server issues a route and a fresh per-machine AES-256-GCM key, and
+the sentinel seals the report under it. A deobfuscated artifact yields the enrollment URL and
+the shared proof, which lets someone enroll new endpoints for their own machines but does not
+let them read, post to, or revoke any existing endpoint, and does not expose the key of any
+machine that has already enrolled. Reports are sealed on the wire and at rest.
 
 ## Model
 
@@ -126,8 +128,8 @@ are accepted either:
 
 - **Sealed**: `{"alg":"AES-256-GCM","nonce":...,"ct":...}`, encrypted under the endpoint's
   key. The server cannot be made to write a report it did not store encrypted. The Nyami
-  obfuscator's `--webhook` emits sealed reports when built with `--webhook-key`, and the
-  bundled client always seals.
+  obfuscator's `--webhook` emits sealed reports by enrolling per machine for a key at failure
+  time when built with `--webhook-provision-secret`, and the bundled client always seals.
 - **Plaintext**: any other JSON object with an `exit_code`. Accepted by default so a script
   pointed at the URL just works, and encrypted at rest on arrival. Turn it off with
   `NYAMI_REQUIRE_ENCRYPTED=1` to require sealed clients only.
@@ -231,6 +233,19 @@ Enrollment response, `201`:
 {"ok": true, "endpoint_id": 1, "path": "/v1/enroll/<route>", "key": "<32-byte key, base64>", "algorithm": "aes-256-gcm"}
 ```
 
+Per-machine enrollment, the form the obfuscator's sentinel uses. Same endpoint, with a
+`machine` fingerprint of 16 to 64 lowercase hex characters. The first call for a fingerprint
+creates a route and key and answers `201`; later calls for the same fingerprint answer `200`
+with the same route and key, so one machine keeps one endpoint across crashes:
+
+```json
+{"proof": "<the same proof>", "machine": "<16-64 hex chars>"}
+```
+
+```json
+{"ok": true, "endpoint_id": 2, "path": "/v1/enroll/<route>", "key": "<32-byte key, base64>", "algorithm": "aes-256-gcm"}
+```
+
 Report request, `POST <path>`, two accepted forms.
 
 Sealed:
@@ -256,7 +271,8 @@ Plaintext, accepted unless `NYAMI_REQUIRE_ENCRYPTED=1`:
 `202` on success. It rejects a bad tag or wrong key as `decryption_failed`, a repeated `nonce`
 as `replayed`, an `at` outside 300 seconds as `stale_report`, plaintext when encryption is
 required as `unencrypted_report_rejected`, and any body without an integer `exit_code` as
-`invalid_event`. Plaintext reports are encrypted before they touch disk.
+`invalid_event`. A per-machine enrollment whose `machine` is not 16 to 64 lowercase hex
+characters is `invalid_machine`. Plaintext reports are encrypted before they touch disk.
 
 ## Admin API
 
@@ -279,9 +295,11 @@ and create a new one.
 
 `store.json` is version 2. Each endpoint stores `path_hash` (SHA-256 of the route, for
 lookup), `route_hint` (first 12 hex chars, display only), `route_enc` (the full route
-encrypted under `NYAMI_MASTER_KEY`), `key_enc` (the endpoint key under the master key), and the
-last 64 seen `nonce` values. Each event stores `payload_enc`: the payload encrypted under an
-event key derived from the master key (HKDF-SHA256, info `nyami-event-v1`).
+encrypted under `NYAMI_MASTER_KEY`), `key_enc` (the endpoint key under the master key),
+`machine_hash` (the sentinel's fingerprint for endpoints created by per-machine enrollment, or
+null for console-created ones), and the last 64 seen `nonce` values. Each event stores
+`payload_enc`: the payload encrypted under an event key derived from the master key
+(HKDF-SHA256, info `nyami-event-v1`).
 
 A stolen `store.json` yields neither routes nor report bodies. The console can still show full
 routes because it decrypts them with the master key. Writes go to `store.json.tmp` and are
@@ -310,8 +328,8 @@ that path. `NYAMI_TEST_PHP_EXT` is the directory holding `openssl.so` or
 `php_openssl.dll`. On Windows, `NYAMI_TEST_PYTHON` must be the `python.exe` path, not
 `py -3.13`.
 
-Test status in this tree: Node 27 tests (24 pass, 3 skipped without `cryptography` or the
-client, 27 of 27 with both), client 7. PHP 6 is prior evidence from a machine that had PHP;
+Test status in this tree: Node 30 tests (27 pass, 3 skipped without `cryptography` or the
+client, 30 of 30 with both), client 7. PHP 6 is prior evidence from a machine that had PHP;
 it was not re-run for this README revision.
 
 ## Requirements

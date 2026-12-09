@@ -238,7 +238,9 @@ export function createApp({
   }
 
   async function handleEnroll(request, response) {
-    if (!allowEnrollIp(clientAddress(request, trustProxy))) {
+    const machineEnroll =
+      request.method === "POST" && request.headers["x-nyami-mode"] === "machine";
+    if (!machineEnroll && !allowEnrollIp(clientAddress(request, trustProxy))) {
       respond(response, 429, { ok: false, error: "rate_limited" });
       return;
     }
@@ -252,6 +254,14 @@ export function createApp({
     }
     if (body.error && body.error !== "empty_body") {
       respond(response, 400, { ok: false, error: body.error });
+      return;
+    }
+    if (body.value && typeof body.value === "object" && body.value.machine !== undefined) {
+      if (!allowEnrollIp(clientAddress(request, trustProxy))) {
+        respond(response, 429, { ok: false, error: "rate_limited" });
+        return;
+      }
+      issueMachineEndpoint(request, response, body);
       return;
     }
     const proof = body.value && body.value.proof;
@@ -272,6 +282,33 @@ export function createApp({
       endpoint_id: created.id,
       path: `${enrollBase}/${created.route}`,
       key: created.key,
+      algorithm: "aes-256-gcm",
+    });
+  }
+
+  function issueMachineEndpoint(request, response, body) {
+    const value = body.value && typeof body.value === "object" ? body.value : {};
+    if (!openEnrollment) {
+      if (typeof value.proof !== "string" || !safeEqual(value.proof, provisionProof(provisionSecret))) {
+        respond(response, 401, { ok: false, error: "unauthorized" });
+        return;
+      }
+    }
+    if (typeof value.machine !== "string" || !/^[0-9a-f]{16,64}$/.test(value.machine)) {
+      respond(response, 400, { ok: false, error: "invalid_machine" });
+      return;
+    }
+    const label = typeof value.label === "string" ? value.label : "";
+    const issued = store.issueMachineEndpoint(value.machine, label);
+    if (issued.error) {
+      respond(response, 503, { ok: false, error: "capacity" });
+      return;
+    }
+    respond(response, issued.created ? 201 : 200, {
+      ok: true,
+      endpoint_id: issued.id,
+      path: `${enrollBase}/${issued.route}`,
+      key: issued.key,
       algorithm: "aes-256-gcm",
     });
   }
@@ -441,7 +478,7 @@ export function createApp({
     const { path, segments } = routeFor(request);
     let promise;
     if (path === enrollBase) {
-      promise = handleEnroll(request, response);
+      promise = Promise.resolve(handleEnroll(request, response));
     } else if (path.startsWith(`${enrollBase}/`)) {
       const remainder = segments.slice(enrollBase.split("/").filter(Boolean).length);
       if (remainder.length !== 1) {

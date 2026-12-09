@@ -349,6 +349,67 @@ test("admin requires a bearer token and doubles as the console", async () => {
   }
 });
 
+test("per-machine enrollment issues one route and key per fingerprint", async () => {
+  const { app, base } = await boot();
+  try {
+    const machine = "0123456789abcdef0123456789abcdef";
+    const body = JSON.stringify({ proof: provisionProof(PROVISION), machine, label: "m1" });
+    const first = await fetch(`${base}${ENROLL}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    assert.equal(first.status, 201);
+    const created = await first.json();
+    assert.match(created.path, /^\/v1\/enroll\/[A-Za-z0-9_-]{20,}$/);
+    const second = await fetch(`${base}${ENROLL}`, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body,
+    });
+    assert.equal(second.status, 200);
+    const again = await second.json();
+    assert.equal(again.path, created.path);
+    assert.equal(again.key, created.key);
+    assert.equal(again.endpoint_id, created.endpoint_id);
+
+    const report = await fetch(`${base}${created.path}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(seal(created.key, { exit_code: 137 })),
+    });
+    assert.equal(report.status, 202);
+  } finally {
+    app.close();
+  }
+});
+
+test("machine enrollment rejects a malformed fingerprint", async () => {
+  const { app, base } = await boot();
+  try {
+    const wrong = await fetch(`${base}${ENROLL}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ proof: provisionProof(PROVISION), machine: "XYZ" }),
+    });
+    assert.equal(wrong.status, 400);
+    assert.equal((await wrong.json()).error, "invalid_machine");
+  } finally {
+    app.close();
+  }
+});
+
+test("machine enrollment reuses the route and key for a known fingerprint", async () => {
+  const { app, base } = await boot();
+  try {
+    const body = JSON.stringify({ proof: provisionProof(PROVISION), machine: "abcdefabcdefabcdef" });
+    const codes = [];
+    for (let index = 0; index < 2; index += 1) {
+      const response = await fetch(`${base}${ENROLL}`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body,
+      });
+      codes.push(response.status);
+    }
+    assert.deepEqual(codes, [201, 200]);
+  } finally {
+    app.close();
+  }
+});
+
 test("a third segment is rejected as not found", async () => {
   const { app, base } = await boot();
   try {

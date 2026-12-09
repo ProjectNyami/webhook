@@ -283,23 +283,71 @@ export class Store {
     state.next_id = id + 1;
     const route = newRouteId();
     const key = newRouteKey();
-    const safeLabel = clampString(label ?? "", MAX_LABEL);
+    state.endpoints[String(id)] = this.buildEndpoint(id, label ?? "", route, key, null);
+    this.save();
+    return { id, route, key: key.toString("base64"), label: state.endpoints[String(id)].label };
+  }
+
+  buildEndpoint(id, label, route, key, machineHash) {
+    const safeLabel = clampString(label, MAX_LABEL);
     const routeHash = digest(route).toString("hex");
-    state.endpoints[String(id)] = {
+    return {
       id,
       label: safeLabel,
       path_hash: routeHash,
       route_hint: routeHash.slice(0, 12),
       route_enc: encrypt(this.masterKey, route),
       key_enc: encrypt(this.masterKey, key.toString("base64")),
+      machine_hash: machineHash,
       created_at: new Date().toISOString(),
       revoked_at: null,
       hits: 0,
       last_event_at: null,
       nonces: [],
     };
+  }
+
+  findEndpointByMachine(machineHash) {
+    if (typeof machineHash !== "string" || !/^[0-9a-f]{16,64}$/.test(machineHash)) {
+      return null;
+    }
+    const state = this.load();
+    for (const endpoint of Object.values(state.endpoints)) {
+      if (!endpoint.revoked_at && endpoint.machine_hash &&
+          endpoint.machine_hash.length === machineHash.length &&
+          safeEqual(endpoint.machine_hash, machineHash)) {
+        return endpoint;
+      }
+    }
+    return null;
+  }
+
+  issueMachineEndpoint(machine, label) {
+    if (typeof machine !== "string" || !/^[0-9a-f]{16,64}$/.test(machine)) {
+      throw new Error(
+        "machine fingerprint must be 16 to 64 lowercase hex characters",
+      );
+    }
+    const existing = this.findEndpointByMachine(machine);
+    if (existing) {
+      return {
+        id: existing.id,
+        route: this.revealRoute(existing),
+        key: this.routeKey(existing).toString("base64"),
+        created: false,
+      };
+    }
+    const state = this.load();
+    if (Object.keys(state.endpoints).length >= MAX_ENDPOINTS) {
+      return { error: "capacity" };
+    }
+    const id = state.next_id;
+    state.next_id = id + 1;
+    const route = newRouteId();
+    const key = newRouteKey();
+    state.endpoints[String(id)] = this.buildEndpoint(id, label, route, key, machine);
     this.save();
-    return { id, route, key: key.toString("base64"), label: safeLabel };
+    return { id, route, key: key.toString("base64"), created: true };
   }
 
   listEndpoints(routePrefix = "") {

@@ -92,8 +92,10 @@ Next:
   2. Each endpoint shows a URL. Copy it.
   3. Point your failure reporter at that URL.
 
-  Reports post to that URL. The server stores them encrypted at rest under
-  NYAMI_MASTER_KEY, even when the client sends an older plaintext report.
+  A sealed client also needs the provision secret below to enroll. The Nyami
+  obfuscator gets it at build time with --webhook-provision-secret; the bundled
+  client takes it with --provision-secret. The server stores every report
+  encrypted at rest under NYAMI_MASTER_KEY.
 
 Back up .env. Keep port 443 open. To rotate, revoke the endpoint in the console.
 EOF
