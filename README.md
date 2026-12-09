@@ -50,8 +50,9 @@ next steps. Open port 443 (and 80 for the certificate challenge) on the firewall
 
 That is the whole setup. The URL is per endpoint; create one per customer or per build.
 
-Then open the console, paste the admin token, click Create, and copy the URL it shows. Point
-your failure reporter at that URL, or POST to it directly; see the wire protocol below.
+Then open the console, paste the admin token, click Create, and copy the URL and key it shows.
+Point your failure reporter at that URL, or POST to it directly; see the wire protocol below.
+Sealed clients need both the URL and the key.
 
 ## Client
 
@@ -106,10 +107,17 @@ CLI above. Both hit the same functions.
 
 ### What deobfuscation exposes
 
-The origin URL and the provisioning secret passed at build time. The per-client route and key
-live in `alice.json` on the machine that enrolled, not in the client code. A leaked
-provisioning secret lets someone enroll new endpoints; it does not let them read, post to, or
-revoke existing ones. Rotate it by changing `NYAMI_PROVISION_SECRET` on the server.
+For the bundled client: the origin URL and the provisioning secret passed at build time. The
+per-client route and key live in `alice.json` on the machine that enrolled, not in the client
+code. A leaked provisioning secret lets someone enroll new endpoints; it does not let them
+read, post to, or revoke existing ones. Rotate it by changing `NYAMI_PROVISION_SECRET` on the
+server.
+
+For the Nyami obfuscator's built-in sentinel: the route and the endpoint key are embedded in
+the artifact, so a deobfuscated artifact yields both. The route and key travel only inside the
+native-encrypted payload and reach the sentinel over a pipe, never as a literal in the outer
+script, but they are recoverable by anyone who fully deobfuscates the artifact. Reports are
+sealed on the wire and at rest regardless.
 
 ## Model
 
@@ -117,9 +125,12 @@ Every endpoint gets its own random route and 256-bit key from enrollment. Report
 are accepted either:
 
 - **Sealed**: `{"alg":"AES-256-GCM","nonce":...,"ct":...}`, encrypted under the endpoint's
-  key. The server cannot be made to write a report it did not store encrypted.
-- **Plaintext**: any other JSON object with an `exit_code`, as older clients send. Accepted
-  by default so a script pointed at the URL just works, and encrypted at rest on arrival.
+  key. The server cannot be made to write a report it did not store encrypted. The Nyami
+  obfuscator's `--webhook` emits sealed reports when built with `--webhook-key`, and the
+  bundled client always seals.
+- **Plaintext**: any other JSON object with an `exit_code`. Accepted by default so a script
+  pointed at the URL just works, and encrypted at rest on arrival. Turn it off with
+  `NYAMI_REQUIRE_ENCRYPTED=1` to require sealed clients only.
 
 The server always stores event payloads and route material AES-256-GCM encrypted under
 `NYAMI_MASTER_KEY` (event payloads under an HKDF-derived key), so a stolen `store.json` yields
@@ -228,13 +239,14 @@ Sealed:
 {"alg": "AES-256-GCM", "nonce": "<12-byte nonce, base64>", "ct": "<ciphertext || 16-byte tag, base64>"}
 ```
 
-The plaintext is a JSON object the client encrypts under `key`:
+The plaintext is a JSON object the client encrypts under `key`. A report from the obfuscator's
+sentinel or from `client/nyami_client.py`:
 
 ```json
 {"nonce": "<client-side 16-byte uniqueness value, base64>", "exit_code": 137, "reason": "guard_termination", "host": "machine", "platform": "win32", "build_id": "", "explicit": false, "at": "<optional ISO-8601, must be within 300 seconds>"}
 ```
 
-Plaintext (older clients), accepted unless `NYAMI_REQUIRE_ENCRYPTED=1`:
+Plaintext, accepted unless `NYAMI_REQUIRE_ENCRYPTED=1`:
 
 ```json
 {"event": "nyami_kill", "reason": "guard_termination", "exit_code": 137, "host": "machine", "platform": "win32"}
@@ -258,9 +270,10 @@ All routes need `Authorization: Bearer <NYAMI_ADMIN_TOKEN>`, including the conso
 | `POST <admin>/endpoints/<id>/revoke` | Revoke; its route then answers 404 |
 | `GET  <admin>/events?limit=N` | Recent decrypted events, newest first (default 100, max 500) |
 
-The console's Copy button yields the endpoint's exact URL. The route key is shown only
-in the create/enroll response and never listed again; only the route is. To rotate a route,
-revoke the endpoint and enroll again.
+The console's Copy button yields the endpoint's exact URL. The route key is shown only once, in
+the create response, and is never listed again; only the route is. That is why the console
+prints the key into its status line when you create an endpoint. To rotate, revoke the endpoint
+and create a new one.
 
 ## At rest
 

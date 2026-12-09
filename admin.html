@@ -340,7 +340,7 @@
         return;
       }
       setStatus(document.getElementById("create-status"),
-        "Created #" + result.data.endpoint.id + ". Point your reporter at the URL shown below.", false);
+        "Created #" + result.data.endpoint.id + ". Key (shown once): " + result.data.key, false);
       document.getElementById("label").value = "";
       refresh();
     }, function () {
